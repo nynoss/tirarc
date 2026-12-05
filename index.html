@@ -38,11 +38,15 @@
   #btnTerminer { background: #ffd600; color: #000; width: 100%; padding: 14px; font-size: 17px; border: none; border-radius: 10px; margin-top: 12px; }
   #btnTerminer:disabled { background: #3a3a3a; color: #777; }
   .volee { padding: 6px 0; border-bottom: 1px solid #333; }
-  .seance { padding: 12px 8px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
-  .seance.cliquable { cursor: pointer; background: #242424; border-radius: 8px; margin-bottom: 6px; }
-  .seance.cliquable:active { background: #333; }
-  .fleche { color: #ffd600; font-size: 20px; }
+  .dixPlus { color: #ffd600; font-weight: bold; }
+  .seance { padding: 8px; border-bottom: 1px solid #333; display: flex; align-items: center; gap: 8px; background: #242424; border-radius: 8px; margin-bottom: 6px; }
+  .seance .texte { flex: 1; padding: 6px 0; }
+  .seance .texte.cliquable { cursor: pointer; }
+  .seance .texte.cliquable:active { background: #333; }
+  .fleche { color: #ffd600; font-size: 20px; margin-left: 6px; }
+  .poubelle { background: #d32f2f; color: #fff; border: none; border-radius: 8px; padding: 10px 12px; font-size: 18px; }
   #btnRetour { background: #444; color: #fff; padding: 12px 18px; font-size: 16px; border: none; border-radius: 10px; margin-bottom: 8px; }
+  #btnSupprimer { background: #d32f2f; color: #fff; width: 100%; padding: 14px; font-size: 17px; border: none; border-radius: 10px; margin-top: 16px; }
   #cibleDetail { pointer-events: none; }
 </style>
 </head>
@@ -78,6 +82,7 @@
   <div class="info" id="totalDetail"></div>
   <canvas id="cibleDetail" width="700" height="700"></canvas>
   <div id="listeVoleesDetail"></div>
+  <button id="btnSupprimer">Supprimer cette séance</button>
 </div>
 
 <nav>
@@ -90,6 +95,7 @@
 let volees = [];          // volées terminées : chaque volée = liste de 3 impacts
 let flechesEnCours = [];  // flèches confirmées de la volée en cours
 let provisoire = null;    // point provisoire, pas encore confirmé
+let indexDetail = -1;     // numéro de la séance ouverte dans le détail
 
 // Un impact vaut {x, y}, le centre = (0,0) et le bord de la cible = 1
 // La cible a 11 bandes de même épaisseur : 10 plus, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1
@@ -257,16 +263,28 @@ function rafraichir() {
   remplirListeVolees(document.getElementById('listeVolees'), volees);
 }
 
-// Écrit le détail de chaque volée, avec sa couleur
+// Écrit le détail de chaque volée, avec sa couleur, et les 10+ en jaune
 function remplirListeVolees(conteneur, liste) {
   conteneur.innerHTML = '';
   liste.forEach((v, n) => {
-    const detail = v.map(i => estDixPlus(i) ? '10+' : points(i)).join(' + ');
     const div = document.createElement('div');
     div.className = 'volee';
     div.style.borderLeft = '6px solid ' + couleursVolees[n % couleursVolees.length];
     div.style.paddingLeft = '8px';
-    div.textContent = 'Volée ' + (n + 1) + ' : ' + detail + ' = ' + totalVolee(v);
+
+    div.appendChild(document.createTextNode('Volée ' + (n + 1) + ' : '));
+    v.forEach((i, k) => {
+      if (k > 0) div.appendChild(document.createTextNode(' + '));
+      const morceau = document.createElement('span');
+      if (estDixPlus(i)) {
+        morceau.textContent = '10+';
+        morceau.className = 'dixPlus';
+      } else {
+        morceau.textContent = String(points(i));
+      }
+      div.appendChild(morceau);
+    });
+    div.appendChild(document.createTextNode(' = ' + totalVolee(v)));
     conteneur.appendChild(div);
   });
 }
@@ -326,6 +344,19 @@ function chargerHistorique() {
   catch (e) { return []; }
 }
 
+function sauverHistorique(h) {
+  localStorage.setItem('tirarc_historique', JSON.stringify(h));
+}
+
+// Supprime la séance numéro index, après confirmation. Renvoie vrai si supprimée.
+function supprimerSeance(index) {
+  if (!confirm('Supprimer cette séance ? Cette action est définitive.')) return false;
+  const h = chargerHistorique();
+  h.splice(index, 1);
+  sauverHistorique(h);
+  return true;
+}
+
 function afficherHistorique() {
   const liste = document.getElementById('listeHistorique');
   const h = chargerHistorique();
@@ -339,17 +370,29 @@ function afficherHistorique() {
     const s = o.s;
     const div = document.createElement('div');
     div.className = 'seance';
-    const texte = document.createElement('span');
+
+    const texte = document.createElement('div');
+    texte.className = 'texte';
     texte.textContent = s.date + ' : ' + s.nbVolees + ' volée(s), ' + s.total + ' points';
-    div.appendChild(texte);
-    // Seules les séances qui ont gardé leurs flèches sont cliquables
+    // Seules les séances qui ont gardé leurs flèches peuvent ouvrir la cible
     if (s.volees) {
-      div.classList.add('cliquable');
+      texte.classList.add('cliquable');
       const fl = document.createElement('span');
       fl.className = 'fleche'; fl.textContent = '›';
-      div.appendChild(fl);
-      div.addEventListener('click', function () { ouvrirDetail(o.index); });
+      texte.appendChild(fl);
+      texte.addEventListener('click', function () { ouvrirDetail(o.index); });
     }
+    div.appendChild(texte);
+
+    // La poubelle existe pour toutes les séances, anciennes comprises
+    const poubelle = document.createElement('button');
+    poubelle.className = 'poubelle';
+    poubelle.textContent = '🗑';
+    poubelle.addEventListener('click', function () {
+      if (supprimerSeance(o.index)) afficherHistorique();
+    });
+    div.appendChild(poubelle);
+
     liste.appendChild(div);
   });
 }
@@ -362,6 +405,7 @@ const RD = canvasDetail.width / 2;
 function ouvrirDetail(index) {
   const s = chargerHistorique()[index];
   if (!s || !s.volees) return;
+  indexDetail = index;
 
   document.getElementById('titreDetail').textContent = s.date;
   document.getElementById('totalDetail').textContent =
@@ -378,6 +422,15 @@ function ouvrirDetail(index) {
 
 document.getElementById('btnRetour').addEventListener('click', function () { montrer('historique'); });
 
+// ---------- Supprimer depuis le détail ----------
+document.getElementById('btnSupprimer').addEventListener('click', function () {
+  if (indexDetail < 0) return;
+  if (supprimerSeance(indexDetail)) {
+    indexDetail = -1;
+    montrer('historique');
+  }
+});
+
 // ---------- Terminer la séance ----------
 document.getElementById('btnTerminer').addEventListener('click', function () {
   if (volees.length === 0) return;
@@ -388,7 +441,7 @@ document.getElementById('btnTerminer').addEventListener('click', function () {
     total: totalSeance(),
     volees: volees          // on garde la position de chaque flèche
   });
-  localStorage.setItem('tirarc_historique', JSON.stringify(h));
+  sauverHistorique(h);
   volees = []; flechesEnCours = []; provisoire = null;
   rafraichir();
   afficherHistorique();
