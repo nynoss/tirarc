@@ -39,7 +39,12 @@
   #btnTerminer { background: #ffd600; color: #000; width: 100%; padding: 14px; font-size: 17px; border: none; border-radius: 10px; margin-top: 12px; }
   #btnTerminer:disabled { background: #3a3a3a; color: #777; }
   .volee { padding: 6px 0; border-bottom: 1px solid #333; }
-  .seance { padding: 10px 0; border-bottom: 1px solid #333; }
+  .seance { padding: 12px 8px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+  .seance.cliquable { cursor: pointer; background: #242424; border-radius: 8px; margin-bottom: 6px; }
+  .seance.cliquable:active { background: #333; }
+  .fleche { color: #ffd600; font-size: 20px; }
+  #btnRetour { background: #444; color: #fff; padding: 12px 18px; font-size: 16px; border: none; border-radius: 10px; margin-bottom: 8px; }
+  #cibleDetail { pointer-events: none; }
 </style>
 </head>
 <body>
@@ -61,10 +66,19 @@
   <button id="btnTerminer" disabled>Terminer la séance</button>
 </div>
 
-<!-- Écran 2 : l'historique -->
+<!-- Écran 2 : la liste de l'historique -->
 <div id="ecranHistorique" class="ecran">
   <h2>Historique des séances</h2>
   <div id="listeHistorique"></div>
+</div>
+
+<!-- Écran 3 : le détail d'une séance, avec sa cible -->
+<div id="ecranDetail" class="ecran">
+  <button id="btnRetour">← Retour</button>
+  <h2 id="titreDetail"></h2>
+  <div class="info" id="totalDetail"></div>
+  <canvas id="cibleDetail" width="700" height="700"></canvas>
+  <div id="listeVoleesDetail"></div>
 </div>
 
 <nav>
@@ -107,64 +121,70 @@ function estDixPlus(i) { return distance(i) <= BANDE; }
 
 function totalVolee(v) { return v.reduce((s, i) => s + points(i), 0); }
 
-function totalSeance() { return volees.reduce((s, v) => s + totalVolee(v), 0); }
+function totalListe(liste) { return liste.reduce((s, v) => s + totalVolee(v), 0); }
 
-// ---------- Dessin de la cible ----------
-const canvas = document.getElementById('cible');
-const ctx = canvas.getContext('2d');
-const R = canvas.width / 2;
+function totalSeance() { return totalListe(volees); }
 
-function pos(i) { return { px: R + i.x * R, py: R + i.y * R }; }
-
-function pastille(i, couleur) {
-  const { px, py } = pos(i);
-  ctx.beginPath(); ctx.arc(px, py, 13, 0, 2 * Math.PI);
-  ctx.fillStyle = '#fff'; ctx.fill();
-  ctx.beginPath(); ctx.arc(px, py, 9, 0, 2 * Math.PI);
-  ctx.fillStyle = couleur; ctx.fill();
+// ---------- Dessin d'une cible (réutilisable) ----------
+function pastille(c, R, i, couleur) {
+  const px = R + i.x * R, py = R + i.y * R;
+  c.beginPath(); c.arc(px, py, 13, 0, 2 * Math.PI);
+  c.fillStyle = '#fff'; c.fill();
+  c.beginPath(); c.arc(px, py, 9, 0, 2 * Math.PI);
+  c.fillStyle = couleur; c.fill();
 }
 
-function dessiner() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+// Dessine le fond de la cible, avec les bandes, les chiffres et la croix
+function dessinerFond(c, R) {
+  c.clearRect(0, 0, 2 * R, 2 * R);
 
   // Les onze bandes, de la plus grande au centre
   for (let bande = 11; bande >= 1; bande--) {
-    ctx.beginPath();
-    ctx.arc(R, R, R * bande / 11, 0, 2 * Math.PI);
-    ctx.fillStyle = couleurBande(bande); ctx.fill();
-    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5; ctx.stroke();
+    c.beginPath();
+    c.arc(R, R, R * bande / 11, 0, 2 * Math.PI);
+    c.fillStyle = couleurBande(bande); c.fill();
+    c.strokeStyle = '#888'; c.lineWidth = 1.5; c.stroke();
   }
 
   // Chiffres de 1 à 10 en haut de la cible, du bord vers le centre
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = 'bold ' + Math.round(R / 16) + 'px sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.font = 'bold ' + Math.round(R / 16) + 'px sans-serif';
   for (let n = 1; n <= 10; n++) {
     const rayonMilieu = R * (11.5 - n) / 11;
-    ctx.fillStyle = (n >= 3 && n <= 8) ? '#ffffff' : '#000000';
-    ctx.fillText(String(n), R, R - rayonMilieu);
+    c.fillStyle = (n >= 3 && n <= 8) ? '#ffffff' : '#000000';
+    c.fillText(String(n), R, R - rayonMilieu);
   }
 
   // Croix du 10 plus au centre
   const tailleCroix = R / 40;
-  ctx.beginPath();
-  ctx.moveTo(R - tailleCroix, R); ctx.lineTo(R + tailleCroix, R);
-  ctx.moveTo(R, R - tailleCroix); ctx.lineTo(R, R + tailleCroix);
-  ctx.strokeStyle = '#000000';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  c.beginPath();
+  c.moveTo(R - tailleCroix, R); c.lineTo(R + tailleCroix, R);
+  c.moveTo(R, R - tailleCroix); c.lineTo(R, R + tailleCroix);
+  c.strokeStyle = '#000000';
+  c.lineWidth = 2;
+  c.stroke();
+}
+
+// ---------- Cible de la séance en cours ----------
+const canvas = document.getElementById('cible');
+const ctx = canvas.getContext('2d');
+const R = canvas.width / 2;
+
+function dessiner() {
+  dessinerFond(ctx, R);
 
   // Les volées terminées, une couleur par volée
   volees.forEach((v, n) => {
-    v.forEach(i => pastille(i, couleursVolees[n % couleursVolees.length]));
+    v.forEach(i => pastille(ctx, R, i, couleursVolees[n % couleursVolees.length]));
   });
   // Les flèches confirmées de la volée en cours
   const couleurEnCours = couleursVolees[volees.length % couleursVolees.length];
-  flechesEnCours.forEach(i => pastille(i, couleurEnCours));
+  flechesEnCours.forEach(i => pastille(ctx, R, i, couleurEnCours));
 
   // Le point provisoire : un anneau, pas encore fixé
   if (provisoire) {
-    const { px, py } = pos(provisoire);
+    const px = R + provisoire.x * R, py = R + provisoire.y * R;
     ctx.beginPath(); ctx.arc(px, py, 17, 0, 2 * Math.PI);
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.stroke();
     ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.stroke();
@@ -179,10 +199,9 @@ const DECALAGE = 110;    // la loupe apparaît au-dessus du doigt, en pixels éc
 
 function afficherLoupe(e) {
   const rect = canvas.getBoundingClientRect();
-  const cx = (e.clientX - rect.left) / rect.width * canvas.width;   // position dans le canvas
+  const cx = (e.clientX - rect.left) / rect.width * canvas.width;
   const cy = (e.clientY - rect.top) / rect.height * canvas.height;
 
-  // Zone source : un carré autour du doigt, divisé par le zoom
   const taille = loupe.width / ZOOM;
   lctx.clearRect(0, 0, loupe.width, loupe.height);
   lctx.save();
@@ -214,7 +233,7 @@ function afficherLoupe(e) {
 
 function cacherLoupe() { loupe.style.display = 'none'; }
 
-// ---------- Affichage ----------
+// ---------- Affichage de la séance ----------
 function rafraichir() {
   dessiner();
 
@@ -236,16 +255,20 @@ function rafraichir() {
   document.getElementById('btnConfirmer').disabled = !provisoire;
   document.getElementById('btnTerminer').disabled = volees.length === 0;
 
-  const liste = document.getElementById('listeVolees');
-  liste.innerHTML = '';
-  volees.forEach((v, n) => {
+  remplirListeVolees(document.getElementById('listeVolees'), volees);
+}
+
+// Écrit le détail de chaque volée, avec sa couleur
+function remplirListeVolees(conteneur, liste) {
+  conteneur.innerHTML = '';
+  liste.forEach((v, n) => {
     const detail = v.map(i => estDixPlus(i) ? '10+' : points(i)).join(' + ');
     const div = document.createElement('div');
     div.className = 'volee';
     div.style.borderLeft = '6px solid ' + couleursVolees[n % couleursVolees.length];
     div.style.paddingLeft = '8px';
     div.textContent = 'Volée ' + (n + 1) + ' : ' + detail + ' = ' + totalVolee(v);
-    liste.appendChild(div);
+    conteneur.appendChild(div);
   });
 }
 
@@ -312,13 +335,49 @@ function afficherHistorique() {
     liste.textContent = "Aucune séance enregistrée pour l'instant.";
     return;
   }
-  h.slice().reverse().forEach(function (s) {
+  // La plus récente en premier
+  h.map(function (s, index) { return { s: s, index: index }; }).reverse().forEach(function (o) {
+    const s = o.s;
     const div = document.createElement('div');
     div.className = 'seance';
-    div.textContent = s.date + ' : ' + s.nbVolees + ' volée(s), ' + s.total + ' points';
+    const texte = document.createElement('span');
+    texte.textContent = s.date + ' : ' + s.nbVolees + ' volée(s), ' + s.total + ' points';
+    div.appendChild(texte);
+    // Seules les séances qui ont gardé leurs flèches sont cliquables
+    if (s.volees) {
+      div.classList.add('cliquable');
+      const fl = document.createElement('span');
+      fl.className = 'fleche'; fl.textContent = '›';
+      div.appendChild(fl);
+      div.addEventListener('click', function () { ouvrirDetail(o.index); });
+    }
     liste.appendChild(div);
   });
 }
+
+// ---------- Détail d'une séance ----------
+const canvasDetail = document.getElementById('cibleDetail');
+const ctxDetail = canvasDetail.getContext('2d');
+const RD = canvasDetail.width / 2;
+
+function ouvrirDetail(index) {
+  const s = chargerHistorique()[index];
+  if (!s || !s.volees) return;
+
+  document.getElementById('titreDetail').textContent = s.date;
+  document.getElementById('totalDetail').textContent =
+    s.nbVolees + ' volée(s), ' + s.total + ' points';
+
+  dessinerFond(ctxDetail, RD);
+  s.volees.forEach(function (v, n) {
+    v.forEach(function (i) { pastille(ctxDetail, RD, i, couleursVolees[n % couleursVolees.length]); });
+  });
+  remplirListeVolees(document.getElementById('listeVoleesDetail'), s.volees);
+
+  montrer('detail');
+}
+
+document.getElementById('btnRetour').addEventListener('click', function () { montrer('historique'); });
 
 // ---------- Terminer la séance ----------
 document.getElementById('btnTerminer').addEventListener('click', function () {
@@ -327,7 +386,8 @@ document.getElementById('btnTerminer').addEventListener('click', function () {
   h.push({
     date: new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }),
     nbVolees: volees.length,
-    total: totalSeance()
+    total: totalSeance(),
+    volees: volees          // on garde la position de chaque flèche
   });
   localStorage.setItem('tirarc_historique', JSON.stringify(h));
   volees = []; flechesEnCours = []; provisoire = null;
@@ -339,8 +399,9 @@ document.getElementById('btnTerminer').addEventListener('click', function () {
 function montrer(ecran) {
   document.getElementById('ecranSeance').classList.toggle('visible', ecran === 'seance');
   document.getElementById('ecranHistorique').classList.toggle('visible', ecran === 'historique');
+  document.getElementById('ecranDetail').classList.toggle('visible', ecran === 'detail');
   document.getElementById('ongletSeance').classList.toggle('actif', ecran === 'seance');
-  document.getElementById('ongletHistorique').classList.toggle('actif', ecran === 'historique');
+  document.getElementById('ongletHistorique').classList.toggle('actif', ecran === 'historique' || ecran === 'detail');
   if (ecran === 'historique') afficherHistorique();
 }
 document.getElementById('ongletSeance').addEventListener('click', function () { montrer('seance'); });
