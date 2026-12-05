@@ -17,7 +17,7 @@
     background: none; color: #aaa;
   }
   nav button.actif { color: #fff; border-top: 3px solid #ffd600; }
-  .ecran { display: none; padding: 12px 12px 90px; max-width: 520px; margin: 0 auto; }
+  .ecran { display: none; padding: 12px 12px 90px; max-width: 700px; margin: 0 auto; }
   .ecran.visible { display: block; }
   h2 { margin: 6px 0; font-size: 18px; }
   .info { text-align: center; margin: 4px 0; }
@@ -41,7 +41,7 @@
 <div id="ecranSeance" class="ecran visible">
   <h2 id="titreVolee">Volée 1, flèche 1 sur 3</h2>
   <div class="info" id="totalSeance">Total de la séance : 0 point</div>
-  <canvas id="cible" width="600" height="600"></canvas>
+  <canvas id="cible" width="700" height="700"></canvas>
   <div class="info" id="apercu">Touche la cible pour placer ta flèche</div>
   <div class="boutons">
     <button id="btnConfirmer" disabled>Confirmer</button>
@@ -60,21 +60,27 @@
 <nav>
   <button id="ongletSeance" class="actif">🎯 Séance</button>
   <button id="ongletHistorique">📋 Historique</button>
-</nav><script>
+</nav>
+
+<script>
 // ---------- Données ----------
 let volees = [];          // volées terminées : chaque volée = liste de 3 impacts
 let flechesEnCours = [];  // flèches confirmées de la volée en cours
 let provisoire = null;    // point provisoire, pas encore confirmé
 
 // Un impact vaut {x, y}, le centre = (0,0) et le bord de la cible = 1
-const couleursZones = [
-  '#ffffff', '#ffffff',   // 1 et 2
-  '#111111', '#111111',   // 3 et 4
-  '#1e88e5', '#1e88e5',   // 5 et 6
-  '#e53935', '#e53935',   // 7 et 8
-  '#ffd600', '#ffd600'    // 9 et 10
-];
+// La cible a 11 bandes de même épaisseur : 10 plus, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1
+const BANDE = 1 / 11;
 const couleursVolees = ['#00c853', '#ff6d00', '#aa00ff', '#00b8d4', '#ff4081', '#76ff03'];
+
+// Couleur d'une bande : 1 = centre (10 plus), 11 = bord (zone 1)
+function couleurBande(bande) {
+  if (bande <= 3) return '#ffd600';   // 10 plus, 10, 9 : jaune
+  if (bande <= 5) return '#e53935';   // 8 et 7 : rouge
+  if (bande <= 7) return '#1e88e5';   // 6 et 5 : bleu
+  if (bande <= 9) return '#111111';   // 4 et 3 : noir
+  return '#ffffff';                   // 2 et 1 : blanc
+}
 
 // ---------- Calcul des points ----------
 function distance(i) { return Math.sqrt(i.x * i.x + i.y * i.y); }
@@ -82,11 +88,12 @@ function distance(i) { return Math.sqrt(i.x * i.x + i.y * i.y); }
 function points(i) {
   const d = distance(i);
   if (d > 1) return 0;
-  const zone = Math.ceil(d * 10);
-  return zone <= 1 ? 10 : 11 - zone;
+  const bande = Math.max(1, Math.ceil(d / BANDE));
+  if (bande <= 2) return 10;   // 10 plus et 10
+  return 12 - bande;           // 9 jusqu'à 1
 }
 
-function estDixPlus(i) { return distance(i) <= 0.05; }
+function estDixPlus(i) { return distance(i) <= BANDE; }
 
 function totalVolee(v) { return v.reduce((s, i) => s + points(i), 0); }
 
@@ -110,16 +117,32 @@ function pastille(i, couleur) {
 function dessiner() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Les dix anneaux, du plus grand au plus petit
-  for (let zone = 10; zone >= 1; zone--) {
+  // Les onze bandes, de la plus grande au centre
+  for (let bande = 11; bande >= 1; bande--) {
     ctx.beginPath();
-    ctx.arc(R, R, R * zone / 10, 0, 2 * Math.PI);
-    ctx.fillStyle = couleursZones[10 - zone]; ctx.fill();
-    ctx.strokeStyle = '#888'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.arc(R, R, R * bande / 11, 0, 2 * Math.PI);
+    ctx.fillStyle = couleurBande(bande); ctx.fill();
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5; ctx.stroke();
   }
-  // Le petit cercle du 10 plus
-  ctx.beginPath(); ctx.arc(R, R, R * 0.05, 0, 2 * Math.PI);
-  ctx.strokeStyle = '#888'; ctx.lineWidth = 2; ctx.stroke();
+
+  // Chiffres de 1 à 10 en haut de la cible, du bord vers le centre
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold ' + Math.round(R / 16) + 'px sans-serif';
+  for (let n = 1; n <= 10; n++) {
+    const rayonMilieu = R * (11.5 - n) / 11;
+    ctx.fillStyle = (n >= 3 && n <= 8) ? '#ffffff' : '#000000';
+    ctx.fillText(String(n), R, R - rayonMilieu);
+  }
+
+  // Croix du 10 plus au centre
+  const tailleCroix = R / 40;
+  ctx.beginPath();
+  ctx.moveTo(R - tailleCroix, R); ctx.lineTo(R + tailleCroix, R);
+  ctx.moveTo(R, R - tailleCroix); ctx.lineTo(R, R + tailleCroix);
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 2;
+  ctx.stroke();
 
   // Les volées terminées, une couleur par volée
   volees.forEach((v, n) => {
@@ -137,7 +160,7 @@ function dessiner() {
     ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.stroke();
   }
 }
-</script><script>
+
 // ---------- Affichage ----------
 function rafraichir() {
   dessiner();
