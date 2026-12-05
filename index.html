@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -21,7 +22,13 @@
   .ecran.visible { display: block; }
   h2 { margin: 6px 0; font-size: 18px; }
   .info { text-align: center; margin: 4px 0; }
-  canvas { width: 100%; height: auto; display: block; touch-action: manipulation; border-radius: 50%; }
+  .zoneCible { position: relative; }
+  canvas { width: 100%; height: auto; display: block; touch-action: none; border-radius: 50%; }
+  #loupe {
+    position: absolute; width: 150px; height: 150px; border-radius: 50%;
+    border: 4px solid #fff; box-shadow: 0 0 12px #000;
+    pointer-events: none; display: none; z-index: 5; background: #000;
+  }
   .boutons { display: flex; gap: 8px; margin: 10px 0; }
   .boutons button {
     flex: 1; padding: 14px; font-size: 17px; border: none; border-radius: 10px;
@@ -41,8 +48,11 @@
 <div id="ecranSeance" class="ecran visible">
   <h2 id="titreVolee">Volée 1, flèche 1 sur 3</h2>
   <div class="info" id="totalSeance">Total de la séance : 0 point</div>
-  <canvas id="cible" width="700" height="700"></canvas>
-  <div class="info" id="apercu">Touche la cible pour placer ta flèche</div>
+  <div class="zoneCible">
+    <canvas id="cible" width="700" height="700"></canvas>
+    <canvas id="loupe" width="300" height="300"></canvas>
+  </div>
+  <div class="info" id="apercu">Pose ton doigt sur la cible et fais glisser</div>
   <div class="boutons">
     <button id="btnConfirmer" disabled>Confirmer</button>
     <button id="btnAnnuler">Annuler</button>
@@ -161,6 +171,49 @@ function dessiner() {
   }
 }
 
+// ---------- Loupe ----------
+const loupe = document.getElementById('loupe');
+const lctx = loupe.getContext('2d');
+const ZOOM = 3;          // grossissement de la loupe
+const DECALAGE = 110;    // la loupe apparaît au-dessus du doigt, en pixels écran
+
+function afficherLoupe(e) {
+  const rect = canvas.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) / rect.width * canvas.width;   // position dans le canvas
+  const cy = (e.clientY - rect.top) / rect.height * canvas.height;
+
+  // Zone source : un carré autour du doigt, divisé par le zoom
+  const taille = loupe.width / ZOOM;
+  lctx.clearRect(0, 0, loupe.width, loupe.height);
+  lctx.save();
+  lctx.beginPath();
+  lctx.arc(loupe.width / 2, loupe.height / 2, loupe.width / 2, 0, 2 * Math.PI);
+  lctx.clip();
+  lctx.fillStyle = '#000';
+  lctx.fillRect(0, 0, loupe.width, loupe.height);
+  lctx.drawImage(canvas, cx - taille / 2, cy - taille / 2, taille, taille,
+                 0, 0, loupe.width, loupe.height);
+  lctx.restore();
+
+  // Viseur au milieu de la loupe
+  lctx.strokeStyle = '#ff1744'; lctx.lineWidth = 2;
+  lctx.beginPath();
+  lctx.moveTo(loupe.width / 2 - 18, loupe.height / 2); lctx.lineTo(loupe.width / 2 + 18, loupe.height / 2);
+  lctx.moveTo(loupe.width / 2, loupe.height / 2 - 18); lctx.lineTo(loupe.width / 2, loupe.height / 2 + 18);
+  lctx.stroke();
+
+  // Position de la loupe : au-dessus du doigt, ou en dessous si on est trop haut
+  const zone = canvas.parentElement.getBoundingClientRect();
+  let lx = e.clientX - zone.left - 75;
+  let ly = e.clientY - zone.top - DECALAGE - 75;
+  if (ly < -60) ly = e.clientY - zone.top + DECALAGE - 75;
+  loupe.style.left = lx + 'px';
+  loupe.style.top = ly + 'px';
+  loupe.style.display = 'block';
+}
+
+function cacherLoupe() { loupe.style.display = 'none'; }
+
 // ---------- Affichage ----------
 function rafraichir() {
   dessiner();
@@ -177,7 +230,7 @@ function rafraichir() {
     const p = points(provisoire);
     apercu.textContent = 'Flèche provisoire : ' + (estDixPlus(provisoire) ? '10 plus' : p + ' point(s)');
   } else {
-    apercu.textContent = 'Touche la cible pour placer ta flèche';
+    apercu.textContent = 'Pose ton doigt sur la cible et fais glisser';
   }
 
   document.getElementById('btnConfirmer').disabled = !provisoire;
@@ -196,14 +249,29 @@ function rafraichir() {
   });
 }
 
-// ---------- Toucher la cible : placer ou déplacer le point provisoire ----------
-canvas.addEventListener('pointerdown', function (e) {
+// ---------- Toucher la cible : placer le point provisoire avec la loupe ----------
+function placer(e) {
   const rect = canvas.getBoundingClientRect();
   const x = ((e.clientX - rect.left) / rect.width * canvas.width - R) / R;
   const y = ((e.clientY - rect.top) / rect.height * canvas.height - R) / R;
   provisoire = { x: x, y: y };
   rafraichir();
+  afficherLoupe(e);
+}
+
+let doigtPose = false;
+
+canvas.addEventListener('pointerdown', function (e) {
+  doigtPose = true;
+  canvas.setPointerCapture(e.pointerId);
+  placer(e);
 });
+canvas.addEventListener('pointermove', function (e) {
+  if (doigtPose) placer(e);
+});
+function lever() { doigtPose = false; cacherLoupe(); }
+canvas.addEventListener('pointerup', lever);
+canvas.addEventListener('pointercancel', lever);
 
 // ---------- Confirmer ----------
 document.getElementById('btnConfirmer').addEventListener('click', function () {
