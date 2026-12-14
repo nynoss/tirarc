@@ -431,9 +431,10 @@ document.getElementById('btnSupprimer').addEventListener('click', function () {
   }
 });
 
-// ---------- Terminer la séance ----------
+// ---------- Terminer la séance, après confirmation ----------
 document.getElementById('btnTerminer').addEventListener('click', function () {
   if (volees.length === 0) return;
+  if (!confirm('Terminer la séance et l\'enregistrer dans l\'historique ?')) return;
   const h = chargerHistorique();
   h.push({
     date: new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }),
